@@ -1,9 +1,11 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import { login, register } from '../api/client';
 
 export default function Landing() {
   const { setSession } = useAuth();
+  const navigate = useNavigate();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [form, setForm] = useState({ name: '', email: '', password: '' });
   const [error, setError] = useState('');
@@ -20,6 +22,7 @@ export default function Landing() {
         ? await login(form.email, form.password)
         : await register(form.name, form.email, form.password);
       setSession(data.token, data.user);
+      navigate('/tasks', { replace: true });
     } catch (err: any) {
       setError(err.response?.data?.error || 'Something went wrong');
     } finally {

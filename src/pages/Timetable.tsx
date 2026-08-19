@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react';
-import { useAuth } from '../hooks/useAuth';
 import { getTasks, type Task } from '../api/client';
 
 const DAYS = ['Time', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -28,10 +27,9 @@ function getSlotTasks(tasks: Task[], dayOfWeek: number, hour: number) {
 }
 
 export default function Timetable() {
-  const { email } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
 
-  useEffect(() => { getTasks(email!).then(setTasks); }, []);
+  useEffect(() => { getTasks().then(setTasks); }, []);
 
   return (
     <div>

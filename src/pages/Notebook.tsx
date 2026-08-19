@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef } from 'react';
-import { useAuth } from '../hooks/useAuth';
 import { getNotes, createNote, updateNote, deleteNote, type Note } from '../api/client';
 import Toast from '../components/Toast';
 
@@ -8,36 +7,51 @@ function fmtDate(s: string) {
 }
 
 export default function Notebook() {
-  const { email } = useAuth();
   const [notes, setNotes] = useState<Note[]>([]);
-  const [active, setActive] = useState<Note | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [draft, setDraft] = useState<{ title: string; content: string } | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
-  const refresh = () => getNotes(email!).then(n => setNotes(n));
-  useEffect(() => { refresh(); }, [email]);
+  const active = notes.find(n => n.id === activeId) ?? null;
+
+  const refresh = () => getNotes().then(setNotes);
+  useEffect(() => { refresh(); }, []);
+
+  // keep draft in sync when switching notes
+  useEffect(() => {
+    if (active) setDraft({ title: active.title, content: active.content });
+    else setDraft(null);
+  }, [activeId]);
 
   const newNote = async () => {
-    const n: Note = { id: Date.now().toString(), user_email: email!, title: 'Untitled Note', content: '', updated_at: new Date().toISOString() };
+    const n: Omit<Note, 'user_email'> = {
+      id: Date.now().toString(),
+      title: 'Untitled Note',
+      content: '',
+      updated_at: new Date().toISOString(),
+    };
     await createNote(n);
-    await refresh();
-    setActive(n);
+    const fresh = await getNotes();
+    setNotes(fresh);
+    setActiveId(n.id);
   };
 
   const handleChange = (field: 'title' | 'content', value: string) => {
-    if (!active) return;
-    const updated = { ...active, [field]: value, updated_at: new Date().toISOString() };
-    setActive(updated);
+    if (!activeId || !draft) return;
+    const updated = { ...draft, [field]: value };
+    setDraft(updated);
+    // optimistically update list title
+    setNotes(prev => prev.map(n => n.id === activeId ? { ...n, ...updated, updated_at: new Date().toISOString() } : n));
     clearTimeout(saveTimer.current);
     saveTimer.current = setTimeout(async () => {
-      await updateNote(updated);
-      setNotes(prev => prev.map(n => n.id === updated.id ? updated : n));
+      await updateNote({ id: activeId, ...updated, updated_at: new Date().toISOString() });
     }, 600);
   };
 
   const remove = async (id: string) => {
     await deleteNote(id);
-    if (active?.id === id) setActive(null);
+    if (activeId === id) { setActiveId(null); setDraft(null); }
     refresh();
     setToastMsg('Note deleted');
   };
@@ -52,16 +66,13 @@ export default function Notebook() {
       </div>
 
       <div className="notebook-layout">
-        {/* Notes list */}
         <div className="notes-list-panel">
-          <div className="notes-list-header">
-            <span>Notes ({notes.length})</span>
-          </div>
+          <div className="notes-list-header"><span>Notes ({notes.length})</span></div>
           <div className="notes-list-scroll">
             {notes.length === 0
               ? <div style={{ padding: '1rem', color: 'var(--text-secondary)', fontSize: '.85rem' }}>No notes yet. Create one!</div>
               : notes.map(n => (
-                <div key={n.id} className={`note-item${active?.id === n.id ? ' active' : ''}`} onClick={() => setActive({ ...n })}>
+                <div key={n.id} className={`note-item${activeId === n.id ? ' active' : ''}`} onClick={() => setActiveId(n.id)}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                     <p className="note-item-title">{n.title || 'Untitled'}</p>
                     <button className="icon-btn danger" style={{ flexShrink: 0 }}
@@ -78,24 +89,17 @@ export default function Notebook() {
           </div>
         </div>
 
-        {/* Editor */}
         <div className="note-editor-panel">
-          {active ? (
+          {draft ? (
             <>
               <div className="note-editor-header">
-                <input
-                  className="note-title-input"
-                  value={active.title}
-                  onChange={e => handleChange('title', e.target.value)}
-                  placeholder="Note title..."
-                />
+                <input className="note-title-input" value={draft.title}
+                  onChange={e => handleChange('title', e.target.value)} placeholder="Note title..." />
                 <span style={{ fontSize: '.75rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>Auto-saved</span>
               </div>
-              <textarea
-                className="note-content-input"
-                value={active.content}
+              <textarea className="note-content-input" value={draft.content}
                 onChange={e => handleChange('content', e.target.value)}
-                placeholder={"Start writing your notes here...\n\nFormulas, summaries, key points, questions to review..."}
+                placeholder={"Start writing here...\n\nFormulas, summaries, how your day went, key points..."}
               />
             </>
           ) : (

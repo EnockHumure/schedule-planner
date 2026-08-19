@@ -42,6 +42,14 @@ db.exec(`
     content TEXT DEFAULT '',
     updated_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    task_id TEXT NOT NULL,
+    user_email TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
 `);
 
 // ── Auth Middleware ───────────────────────────────────────
@@ -133,6 +141,52 @@ app.put('/api/notes/:id', auth, (req, res) => {
 
 app.delete('/api/notes/:id', auth, (req, res) => {
   db.prepare('DELETE FROM notes WHERE id = ? AND user_email = ?').run(req.params.id, req.user.email);
+  res.json({ ok: true });
+});
+
+// ── Journey Feed ──────────────────────────────────────────
+// Returns last 50 events across all users: task completions + comments
+app.get('/api/feed', auth, (req, res) => {
+  const completions = db.prepare(`
+    SELECT 'task_done' as type, t.user_email, u.name as user_name,
+           t.subject as title, t.topic as subtitle, t.created_at
+    FROM tasks t
+    LEFT JOIN users u ON u.email = t.user_email
+    WHERE t.completed = 1
+  `).all();
+
+  const comments = db.prepare(`
+    SELECT 'comment' as type, c.user_email, u.name as user_name,
+           c.text as title, t.subject as subtitle, c.created_at
+    FROM comments c
+    LEFT JOIN users u ON u.email = c.user_email
+    LEFT JOIN tasks t ON t.id = c.task_id
+  `).all();
+
+  const feed = [...completions, ...comments]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+    .slice(0, 50);
+
+  res.json(feed);
+});
+
+// ── Comments ──────────────────────────────────────────────
+app.get('/api/tasks/:id/comments', auth, (req, res) => {
+  const rows = db.prepare('SELECT * FROM comments WHERE task_id = ? ORDER BY created_at ASC').all(req.params.id);
+  res.json(rows);
+});
+
+app.post('/api/tasks/:id/comments', auth, (req, res) => {
+  const { text } = req.body;
+  if (!text?.trim()) return res.status(400).json({ error: 'text required' });
+  const id = Date.now().toString();
+  db.prepare('INSERT INTO comments (id,task_id,user_email,text,created_at) VALUES (?,?,?,?,?)')
+    .run(id, req.params.id, req.user.email, text.trim(), new Date().toISOString());
+  res.json({ id, task_id: req.params.id, user_email: req.user.email, text: text.trim(), created_at: new Date().toISOString() });
+});
+
+app.delete('/api/comments/:id', auth, (req, res) => {
+  db.prepare('DELETE FROM comments WHERE id = ? AND user_email = ?').run(req.params.id, req.user.email);
   res.json({ ok: true });
 });
 
