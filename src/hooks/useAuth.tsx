@@ -1,15 +1,37 @@
 import { createContext, useContext, useState, type ReactNode } from 'react';
+import { type AuthUser } from '../api/client';
 
-type Ctx = { email: string | null; login: (e: string) => void; logout: () => void };
-const AuthCtx = createContext<Ctx>({ email: null, login: () => {}, logout: () => {} });
+type Ctx = {
+  user: AuthUser | null;
+  token: string | null;
+  setSession: (token: string, user: AuthUser) => void;
+  logout: () => void;
+};
+
+const AuthCtx = createContext<Ctx>({ user: null, token: null, setSession: () => {}, logout: () => {} });
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [email, setEmail] = useState<string | null>(() => localStorage.getItem('sp_user'));
+  const [token, setToken] = useState<string | null>(() => localStorage.getItem('sp_token'));
+  const [user, setUser] = useState<AuthUser | null>(() => {
+    const u = localStorage.getItem('sp_user');
+    return u ? JSON.parse(u) : null;
+  });
 
-  const login = (e: string) => { localStorage.setItem('sp_user', e); setEmail(e); };
-  const logout = () => { localStorage.removeItem('sp_user'); setEmail(null); };
+  const setSession = (t: string, u: AuthUser) => {
+    localStorage.setItem('sp_token', t);
+    localStorage.setItem('sp_user', JSON.stringify(u));
+    setToken(t);
+    setUser(u);
+  };
 
-  return <AuthCtx.Provider value={{ email, login, logout }}>{children}</AuthCtx.Provider>;
+  const logout = () => {
+    localStorage.removeItem('sp_token');
+    localStorage.removeItem('sp_user');
+    setToken(null);
+    setUser(null);
+  };
+
+  return <AuthCtx.Provider value={{ user, token, setSession, logout }}>{children}</AuthCtx.Provider>;
 }
 
 export const useAuth = () => useContext(AuthCtx);

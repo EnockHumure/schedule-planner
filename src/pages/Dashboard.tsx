@@ -14,7 +14,7 @@ function tomorrow() {
 const EMPTY = { subject: '', topic: '', duration: 1, priority: 'medium' as Task['priority'], deadline: '' };
 
 export default function Dashboard() {
-  const { email } = useAuth();
+  const { user } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState<Task | null>(null);
@@ -24,7 +24,7 @@ export default function Dashboard() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const toast = (m: string) => setToastMsg(m);
-  const refresh = () => getTasks(email!).then(setTasks);
+  const refresh = () => getTasks().then(setTasks);
   useEffect(() => { refresh(); }, []);
 
   const total = tasks.length;
@@ -41,7 +41,7 @@ export default function Dashboard() {
     e.preventDefault();
     const startDate = new Date(new Date(form.deadline).getTime() - form.duration * 3600000).toISOString();
     if (editing) { await updateTask({ ...editing, ...form, start_date: startDate }); toast('Task updated!'); }
-    else { await createTask({ id: Date.now().toString(), user_email: email!, ...form, start_date: startDate, completed: false, created_at: new Date().toISOString() }); toast('Task added!'); }
+    else { await createTask({ id: Date.now().toString(), ...form, start_date: startDate, completed: false, created_at: new Date().toISOString() }); toast('Task added!'); }
     setModal(false); refresh();
   };
 
@@ -74,7 +74,7 @@ export default function Dashboard() {
   return (
     <div>
       <div className="page-header">
-        <div><h2>Dashboard</h2><p className="subtitle">Track your study progress</p></div>
+        <div><h2>Dashboard</h2><p className="subtitle">Welcome back, {user?.name} 👋</p></div>
         <div className="header-actions">
           <button className="btn btn-secondary" onClick={exportData}>↓ Export</button>
           <button className="btn btn-secondary" onClick={() => setSmartPlan(true)}>✦ Smart Plan</button>

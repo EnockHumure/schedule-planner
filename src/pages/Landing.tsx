@@ -1,13 +1,30 @@
 import { useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { login, register } from '../api/client';
 
 export default function Landing() {
-  const { login } = useAuth();
-  const [email, setEmail] = useState('');
+  const { setSession } = useAuth();
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [form, setForm] = useState({ name: '', email: '', password: '' });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
 
-  const submit = (e: React.FormEvent) => {
+  const set = (k: string, v: string) => { setForm(f => ({ ...f, [k]: v })); setError(''); };
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (email.trim()) login(email.trim());
+    setLoading(true);
+    setError('');
+    try {
+      const data = mode === 'login'
+        ? await login(form.email, form.password)
+        : await register(form.name, form.email, form.password);
+      setSession(data.token, data.user);
+    } catch (err: any) {
+      setError(err.response?.data?.error || 'Something went wrong');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -30,16 +47,48 @@ export default function Landing() {
         <p>A smart study planner for students. Organize tasks, manage deadlines, take notes, and get intelligent daily guidance.</p>
 
         <div className="auth-box">
-          <form onSubmit={submit}>
+          {/* Tab switcher */}
+          <div style={{ display: 'flex', marginBottom: '1.25rem', background: 'var(--surface2)', borderRadius: '8px', padding: '3px' }}>
+            {(['login', 'register'] as const).map(m => (
+              <button key={m} onClick={() => { setMode(m); setError(''); }}
+                style={{
+                  flex: 1, padding: '.45rem', border: 'none', borderRadius: '6px', cursor: 'pointer',
+                  fontWeight: 600, fontSize: '.85rem', transition: 'all .2s',
+                  background: mode === m ? 'var(--primary-gradient)' : 'transparent',
+                  color: mode === m ? '#fff' : 'var(--text-secondary)',
+                }}>
+                {m === 'login' ? 'Sign In' : 'Create Account'}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: '.75rem' }}>
+            {mode === 'register' && (
+              <input
+                required placeholder="Full name"
+                value={form.name} onChange={e => set('name', e.target.value)}
+              />
+            )}
             <input
-              type="email" required
-              placeholder="Enter your email to continue"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
+              type="email" required placeholder="Email address"
+              value={form.email} onChange={e => set('email', e.target.value)}
             />
-            <button type="submit" className="btn btn-primary">Start Planning</button>
+            <input
+              type="password" required placeholder="Password" minLength={6}
+              value={form.password} onChange={e => set('password', e.target.value)}
+            />
+            {error && <p style={{ color: 'var(--priority-high)', fontSize: '.82rem', margin: 0 }}>{error}</p>}
+            <button type="submit" className="btn btn-primary" disabled={loading} style={{ justifyContent: 'center' }}>
+              {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}
+            </button>
           </form>
-          <p className="auth-note">No password needed. Quick and easy access.</p>
+
+          <p className="auth-note">
+            {mode === 'login' ? "Don't have an account? " : 'Already have an account? '}
+            <span style={{ color: 'var(--primary)', cursor: 'pointer' }} onClick={() => { setMode(mode === 'login' ? 'register' : 'login'); setError(''); }}>
+              {mode === 'login' ? 'Create one' : 'Sign in'}
+            </span>
+          </p>
         </div>
 
         <div className="features-grid">

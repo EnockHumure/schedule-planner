@@ -31,7 +31,7 @@ const NAV = [
 ];
 
 export default function Sidebar() {
-  const { email, logout } = useAuth();
+  const { user, logout } = useAuth();
   const { dark, toggle } = useTheme();
   const navigate = useNavigate();
   const { pathname } = useLocation();
@@ -78,7 +78,7 @@ export default function Sidebar() {
             <span className="slider"/>
           </label>
           <span style={{ fontSize: '.8rem', color: 'var(--text-secondary)' }}>Theme</span>
-          <button className="icon-btn" style={{ marginLeft: 'auto' }} onClick={logout} title={`Logout (${email})`}>
+          <button className="icon-btn" style={{ marginLeft: 'auto' }} onClick={logout} title={`Logout (${user?.name})`}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor">
               <path d="M9 21H5a2 2 0 01-2-2V5a2 2 0 012-2h4M16 17l5-5-5-5M21 12H9" strokeWidth="2" strokeLinecap="round"/>
             </svg>

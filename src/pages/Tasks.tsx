@@ -68,7 +68,6 @@ export function TaskCard({ task, onEdit, onDelete, onToggle }: { task: Task; onE
 }
 
 export default function Tasks() {
-  const { email } = useAuth();
   const [tasks, setTasks] = useState<Task[]>([]);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('all');
@@ -79,7 +78,7 @@ export default function Tasks() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
 
   const toast = (m: string) => setToastMsg(m);
-  const refresh = () => getTasks(email!).then(setTasks);
+  const refresh = () => getTasks().then(setTasks);
 
   useEffect(() => { refresh(); }, []);
 

@@ -1,16 +1,27 @@
 const express = require('express');
 const cors = require('cors');
 const Database = require('better-sqlite3');
+const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const path = require('path');
 
 const app = express();
 const db = new Database(path.join(__dirname, 'study.db'));
+const JWT_SECRET = 'sp_secret_change_in_prod';
 
 app.use(cors());
 app.use(express.json());
 
 // ── DB Setup ──────────────────────────────────────────────
 db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS tasks (
     id TEXT PRIMARY KEY,
     user_email TEXT NOT NULL,
@@ -33,58 +44,95 @@ db.exec(`
   );
 `);
 
+// ── Auth Middleware ───────────────────────────────────────
+function auth(req, res, next) {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'No token' });
+  try {
+    req.user = jwt.verify(token, JWT_SECRET);
+    next();
+  } catch {
+    res.status(401).json({ error: 'Invalid token' });
+  }
+}
+
+// ── Auth Routes ───────────────────────────────────────────
+app.post('/api/auth/register', async (req, res) => {
+  const { name, email, password } = req.body;
+  if (!name || !email || !password) return res.status(400).json({ error: 'All fields required' });
+
+  const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  if (exists) return res.status(409).json({ error: 'Email already registered' });
+
+  const hashed = await bcrypt.hash(password, 10);
+  const id = Date.now().toString();
+  db.prepare('INSERT INTO users (id,name,email,password,created_at) VALUES (?,?,?,?,?)')
+    .run(id, name, email, hashed, new Date().toISOString());
+
+  const token = jwt.sign({ id, email, name }, JWT_SECRET, { expiresIn: '30d' });
+  res.json({ token, user: { id, name, email } });
+});
+
+app.post('/api/auth/login', async (req, res) => {
+  const { email, password } = req.body;
+  const user = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!user) return res.status(401).json({ error: 'Invalid email or password' });
+
+  const ok = await bcrypt.compare(password, user.password);
+  if (!ok) return res.status(401).json({ error: 'Invalid email or password' });
+
+  const token = jwt.sign({ id: user.id, email: user.email, name: user.name }, JWT_SECRET, { expiresIn: '30d' });
+  res.json({ token, user: { id: user.id, name: user.name, email: user.email } });
+});
+
 // ── Tasks ─────────────────────────────────────────────────
-app.get('/api/tasks', (req, res) => {
-  const { email } = req.query;
-  if (!email) return res.status(400).json({ error: 'email required' });
-  const tasks = db.prepare('SELECT * FROM tasks WHERE user_email = ? ORDER BY created_at DESC').all(email);
+app.get('/api/tasks', auth, (req, res) => {
+  const tasks = db.prepare('SELECT * FROM tasks WHERE user_email = ? ORDER BY created_at DESC').all(req.user.email);
   res.json(tasks.map(t => ({ ...t, completed: !!t.completed })));
 });
 
-app.post('/api/tasks', (req, res) => {
+app.post('/api/tasks', auth, (req, res) => {
   const t = req.body;
   db.prepare(`INSERT INTO tasks (id,user_email,subject,topic,duration,priority,deadline,start_date,completed,created_at)
-    VALUES (?,?,?,?,?,?,?,?,0,?)`
-  ).run(t.id, t.user_email, t.subject, t.topic, t.duration, t.priority, t.deadline, t.start_date, t.created_at);
+    VALUES (?,?,?,?,?,?,?,?,0,?)`)
+    .run(t.id, req.user.email, t.subject, t.topic, t.duration, t.priority, t.deadline, t.start_date, t.created_at);
   res.json({ ok: true });
 });
 
-app.put('/api/tasks/:id', (req, res) => {
+app.put('/api/tasks/:id', auth, (req, res) => {
   const t = req.body;
-  db.prepare(`UPDATE tasks SET subject=?,topic=?,duration=?,priority=?,deadline=?,start_date=?,completed=? WHERE id=?`)
-    .run(t.subject, t.topic, t.duration, t.priority, t.deadline, t.start_date, t.completed ? 1 : 0, req.params.id);
+  db.prepare(`UPDATE tasks SET subject=?,topic=?,duration=?,priority=?,deadline=?,start_date=?,completed=? WHERE id=? AND user_email=?`)
+    .run(t.subject, t.topic, t.duration, t.priority, t.deadline, t.start_date, t.completed ? 1 : 0, req.params.id, req.user.email);
   res.json({ ok: true });
 });
 
-app.delete('/api/tasks/:id', (req, res) => {
-  db.prepare('DELETE FROM tasks WHERE id = ?').run(req.params.id);
+app.delete('/api/tasks/:id', auth, (req, res) => {
+  db.prepare('DELETE FROM tasks WHERE id = ? AND user_email = ?').run(req.params.id, req.user.email);
   res.json({ ok: true });
 });
 
 // ── Notes ─────────────────────────────────────────────────
-app.get('/api/notes', (req, res) => {
-  const { email } = req.query;
-  if (!email) return res.status(400).json({ error: 'email required' });
-  const notes = db.prepare('SELECT * FROM notes WHERE user_email = ? ORDER BY updated_at DESC').all(email);
+app.get('/api/notes', auth, (req, res) => {
+  const notes = db.prepare('SELECT * FROM notes WHERE user_email = ? ORDER BY updated_at DESC').all(req.user.email);
   res.json(notes);
 });
 
-app.post('/api/notes', (req, res) => {
+app.post('/api/notes', auth, (req, res) => {
   const n = req.body;
   db.prepare('INSERT INTO notes (id,user_email,title,content,updated_at) VALUES (?,?,?,?,?)')
-    .run(n.id, n.user_email, n.title, n.content || '', n.updated_at);
+    .run(n.id, req.user.email, n.title, n.content || '', n.updated_at);
   res.json({ ok: true });
 });
 
-app.put('/api/notes/:id', (req, res) => {
+app.put('/api/notes/:id', auth, (req, res) => {
   const n = req.body;
-  db.prepare('UPDATE notes SET title=?,content=?,updated_at=? WHERE id=?')
-    .run(n.title, n.content, n.updated_at, req.params.id);
+  db.prepare('UPDATE notes SET title=?,content=?,updated_at=? WHERE id=? AND user_email=?')
+    .run(n.title, n.content, n.updated_at, req.params.id, req.user.email);
   res.json({ ok: true });
 });
 
-app.delete('/api/notes/:id', (req, res) => {
-  db.prepare('DELETE FROM notes WHERE id = ?').run(req.params.id);
+app.delete('/api/notes/:id', auth, (req, res) => {
+  db.prepare('DELETE FROM notes WHERE id = ? AND user_email = ?').run(req.params.id, req.user.email);
   res.json({ ok: true });
 });
 

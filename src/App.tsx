@@ -10,9 +10,9 @@ import Timetable from './pages/Timetable';
 import Notebook from './pages/Notebook';
 
 function AppShell() {
-  const { email } = useAuth();
+  const { user } = useAuth();
 
-  if (!email) return <Landing />;
+  if (!user) return <Landing />;
 
   return (
     <div className="app-shell">
